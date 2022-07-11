@@ -23,12 +23,14 @@
 #include <errno.h>
 #include <dirent.h>
 
+#ifdef ENABLE_RPMDB_LIBRPM
 #include <rpm/rpmio.h>
 #include <rpm/rpmpgp.h>
 #ifndef RPM5
 #include <rpm/header.h>
 #endif
 #include <rpm/rpmdb.h>
+#endif
 
 #include "pool.h"
 #include "repo.h"
@@ -815,6 +817,7 @@ pubkey2solvable(Pool *pool, Id p, Repodata *data, char *pubkey, int flags)
 int
 repo_add_rpmdb_pubkeys(Repo *repo, int flags)
 {
+#ifdef ENABLE_RPMDB_LIBRPM || defined(ENABLE_RPMDB_BDB)
   Pool *pool = repo->pool;
   Queue q;
   int i;
@@ -863,6 +866,7 @@ repo_add_rpmdb_pubkeys(Repo *repo, int flags)
   rpm_state_free(state);
   if (!(flags & REPO_NO_INTERNALIZE))
     repodata_internalize(data);
+#endif
   return 0;
 }
 

@@ -26,12 +26,14 @@
 
 #ifdef ENABLE_RPMDB
 
+#ifdef ENABLE_RPMDB_LIBRPM
 #include <rpm/rpmio.h>
 #include <rpm/rpmpgp.h>
 #ifndef RPM5
 #include <rpm/header.h>
 #endif
 #include <rpm/rpmdb.h>
+#endif // ENABLE_RPMDB_LIBRPM
 
 #endif
 
@@ -1241,11 +1243,16 @@ struct rpmdbentry {
 # ifdef ENABLE_RPMDB_LIBRPM
 #  include "repo_rpmdb_librpm.h"
 # else
-#  include "repo_rpmdb_bdb.h"
+#  ifdef ENABLE_RPMDB_BDB
+#   include "repo_rpmdb_bdb.h"
+#  else
+#   ifdef ENABLE_RPMDB_FILES
+#    include "repo_rpmdb_files.h"
+#   endif
+#  endif
 # endif
 
 #else
-
 /* dummy state just to store pool/rootdir and header data */
 struct rpmdbstate {
   Pool *pool;
@@ -1631,6 +1638,7 @@ repo_add_rpmdb(Repo *repo, Repo *ref, int flags)
   mkrpmdbcookie(&packagesstat, newcookie, flags);
   repodata_set_bin_checksum(data, SOLVID_META, REPOSITORY_RPMDBCOOKIE, REPOKEY_TYPE_SHA256, newcookie);
 
+#ifndef ENABLE_RPMDB_FILES
   if (ref)
     oldcookie = repo_lookup_bin_checksum(ref, SOLVID_META, REPOSITORY_RPMDBCOOKIE, &oldcookietype);
   if (!ref || !oldcookie || oldcookietype != REPOKEY_TYPE_SHA256 || memcmp(oldcookie, newcookie, 32) != 0)
@@ -1829,6 +1837,25 @@ repo_add_rpmdb(Repo *repo, Repo *ref, int flags)
       if (ref && (flags & RPMDB_EMPTY_REFREPO) != 0)
 	repo_empty(ref, 1);
     }
+#else
+    DIR *dp;
+    struct dirent *de;
+    if ((dp = opendir(state.dbpath)) == 0)
+      {
+	perror(state.dbpath);
+	freestate(&state);
+	return -1;
+      }
+    while ((de = readdir(dp)) != 0)
+      {
+	if (de->d_name[0] == 0 || de->d_name[0] == '.')
+	  continue;
+	char* fn = solv_dupjoin(state.dbpath, "/", de->d_name);
+	repo_add_rpm(repo, fn, 0);
+	solv_free(fn);
+      }
+    closedir(dp);
+#endif
 
   freestate(&state);
   if (!(flags & REPO_NO_INTERNALIZE))
@@ -2388,7 +2415,7 @@ rpm_query_num(void *rpmhandle, Id what, unsigned long long notfound)
   return notfound;
 }
 
-#ifdef ENABLE_RPMDB
+#if defined(ENABLE_RPMDB) && !defined(ENABLE_RPMDB_FILES)
 
 int
 rpm_installedrpmdbids(void *rpmstate, const char *index, const char *match, Queue *rpmdbidq)
@@ -2440,7 +2467,19 @@ rpm_byrpmdbid(void *rpmstate, Id rpmdbid)
     pool_error(state->pool, 0, "header #%d not in database", rpmdbid);
   return r <= 0 ? 0 : state->rpmhead;
 }
+#else
 
+int
+rpm_installedrpmdbids(void *rpmstate, const char *index, const char *match, Queue *rpmdbidq)
+{
+  return 0;
+}
+
+void *
+rpm_byrpmdbid(void *rpmstate, Id rpmdbid)
+{
+  return NULL;
+}
 #endif	/* ENABLE_RPMDB */
 
 void *
